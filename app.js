@@ -1,5 +1,6 @@
 import { NEUTRAL_TF, FULL_CROP, LOGO_CUT, cropAbove, tfAt, slots, setCoolFilter, drawFrame, frameSize, fmtTime } from "./edit.js";
 import { canExport, exportVideo, thumbnails } from "./export.js";
+import { takeHandoff, forgetHandoff, fetchPlan, sendFinal, planPage } from "./plan.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("preview");
@@ -49,6 +50,8 @@ function wire(c) {
 }
 
 async function addFiles(files) {
+  const sound = [...files].find((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|wav|aac|ogg)$/i.test(f.name));
+  if (sound) setVoice(sound);
   const vids = [...files].filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name));
   for (const f of vids) {
     const c = await loadClip(f);
@@ -383,7 +386,29 @@ $("layout").addEventListener("change", (e) => {
 
 // Dragging in the preview moves the picture, the wheel zooms it; in a split view the half clicked is selected first.
 let drag = null;
+// Fingers on the preview: two of them pinch to zoom the selected clip.
+const touches = new Map();
+let pinch = null;
+const spread = () => {
+  const [a, b] = [...touches.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+};
+const lift = (e) => {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+  if (!touches.size) {
+    drag = null;
+    cropDrag = null;
+  }
+};
 canvas.addEventListener("pointerdown", (e) => {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2 && !state.cropMode && sel()) {
+    pinch = { d: spread(), scale: tfAt(sel(), now()).scale };
+    drag = null;
+    return;
+  }
+  if (touches.size > 1) return;
   if (state.cropMode) return cropDown(e);
   const p = canvasPoint(e);
   const hit = shown(canvas.width, canvas.height).find(({ rect }) => p.x >= rect.x && p.x < rect.x + rect.w && p.y >= rect.y && p.y < rect.y + rect.h);
@@ -394,15 +419,15 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && touches.size >= 2) return setTf({ scale: clamp((pinch.scale * spread()) / pinch.d, 50, 300) });
   if (state.cropMode) return cropMove(e);
   if (!drag) return;
   const p = canvasPoint(e);
   setTf({ x: clamp(drag.x + ((p.x - drag.p.x) / drag.rect.w) * 100, -50, 50), y: clamp(drag.y + ((p.y - drag.p.y) / drag.rect.h) * 100, -50, 50) });
 });
-canvas.addEventListener("pointerup", () => {
-  drag = null;
-  cropDrag = null;
-});
+canvas.addEventListener("pointerup", lift);
+canvas.addEventListener("pointercancel", lift);
 canvas.addEventListener(
   "wheel",
   (e) => {
@@ -491,7 +516,7 @@ function cropDown(e) {
   if (!c) return;
   const p = canvasPoint(e);
   const { L, T, R, B, list, pts } = handlePoints(c);
-  const tol = 16 * p.k;
+  const tol = (e.pointerType === "touch" ? 26 : 16) * p.k;
   let mode = list.find((k) => Math.hypot(pts[k][0] - p.x, pts[k][1] - p.y) <= tol);
   if (!mode && p.x > L && p.x < R && p.y > T && p.y < B) mode = "move";
   if (!mode) return;
@@ -712,6 +737,7 @@ function loop() {
   }
   draw();
   syncSliders();
+  syncVoice(false);
   raf = requestAnimationFrame(loop);
 }
 
@@ -728,6 +754,7 @@ function loopSplit() {
   }
   draw();
   syncSliders();
+  syncVoice(false);
   raf = requestAnimationFrame(loopSplit);
 }
 
@@ -754,6 +781,7 @@ function started() {
     render();
   }
   $("play").textContent = "⏸";
+  syncVoice(true);
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(loop);
 }
@@ -762,6 +790,7 @@ const playing = () => state.clips.some((c) => !c.video.paused);
 
 function stop() {
   state.clips.forEach((c) => c.video.pause());
+  voiceEl.pause();
   state.playingAll = false;
   cancelAnimationFrame(raf);
   $("play").textContent = "▶";
@@ -792,6 +821,7 @@ window.addEventListener("keydown", (e) => {
 // ---------- Export ----------
 let abort = null;
 let outUrl = null;
+let outBlob = null;
 $("export").onclick = async () => {
   if (abort) {
     abort.abort();
@@ -813,9 +843,11 @@ $("export").onclick = async () => {
   };
   progress(0);
   try {
-    const blob = await exportVideo({ clips: state.clips.map(withShownCrop), layout: state.layout }, { W, H, cool: coolNow() }, progress, abort.signal);
+    const blob = await exportVideo({ clips: state.clips.map(withShownCrop), layout: state.layout, voice: state.voice && { buffer: state.voice.buffer, volume: state.voice.volume } }, { W, H, cool: coolNow() }, progress, abort.signal);
     if (outUrl) URL.revokeObjectURL(outUrl);
     outUrl = URL.createObjectURL(blob);
+    outBlob = blob;
+    showSend();
     $("out").src = outUrl;
     $("download").href = outUrl;
     $("download").download = `quickedit-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.mp4`;
@@ -833,6 +865,162 @@ $("export").onclick = async () => {
   }
 };
 
+// ---------- Voice-over ----------
+// state.voice: { file, url, buffer (decoded, for the export), name, volume 0..2 }; voiceEl plays it in the preview.
+const voiceEl = new Audio();
+voiceEl.preload = "auto";
+
+async function setVoice(file) {
+  let buffer;
+  try {
+    buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await file.arrayBuffer());
+  } catch {
+    return alertMsg(`Không đọc được "${file.name}". Thử file mp3.`);
+  }
+  stop();
+  if (state.voice) URL.revokeObjectURL(state.voice.url);
+  const url = URL.createObjectURL(file);
+  voiceEl.src = url;
+  state.voice = { file, url, buffer, name: file.name, volume: state.voice?.volume ?? 1 };
+  renderVoice();
+}
+
+function renderVoice() {
+  const v = state.voice;
+  $("voice-on").hidden = !v;
+  $("voice-hint").hidden = Boolean(v);
+  if (!v) return;
+  $("voice-name").textContent = v.name;
+  $("voice-dur").textContent = fmtTime(v.buffer.duration);
+  $("voice-vol").value = Math.round(v.volume * 100);
+  $("voice-v").textContent = `${Math.round(v.volume * 100)}%`;
+  voiceEl.volume = Math.min(1, v.volume); // the preview cannot go louder; the export does
+}
+
+$("voice-file").addEventListener("change", (e) => {
+  if (e.target.files[0]) setVoice(e.target.files[0]);
+  e.target.value = "";
+});
+$("voice-vol").addEventListener("input", (e) => {
+  state.voice.volume = Number(e.target.value) / 100;
+  renderVoice();
+});
+$("voice-del").onclick = () => {
+  stop();
+  URL.revokeObjectURL(state.voice.url);
+  voiceEl.removeAttribute("src");
+  state.voice = null;
+  renderVoice();
+};
+$("mute-all").onclick = () => {
+  state.clips.forEach((c) => (c.muted = true));
+  render();
+};
+
+// Where the playhead is in the finished video.
+function videoTime() {
+  if (split()) return state.T;
+  const c = sel();
+  if (!c) return 0;
+  let t = 0;
+  for (const x of state.clips) {
+    if (x === c) break;
+    t += x.end - x.start;
+  }
+  return t + clamp(c.video.currentTime - c.start, 0, c.end - c.start);
+}
+
+// Keeps the voice-over playing in step with the pictures (put back when it drifts more than a quarter second).
+function syncVoice(force) {
+  if (!state.voice) return;
+  const t = videoTime();
+  if (t >= state.voice.buffer.duration) return voiceEl.pause();
+  if (force || Math.abs(voiceEl.currentTime - t) > 0.25) voiceEl.currentTime = t;
+  if (voiceEl.paused) voiceEl.play().catch(() => {});
+}
+
+// ---------- Plan from QuickPrompt ----------
+let plan = null; // { where: { site, token }, info } once opened
+
+function bar(prefix, p) {
+  $(`${prefix}-bar`).style.width = `${(p * 100).toFixed(1)}%`;
+  $(`${prefix}-pct`).textContent = `${Math.floor(p * 100)}%`;
+}
+
+const dayText = (d) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+};
+
+async function openPlan(where) {
+  plan = { where, info: null };
+  $("plan-card").hidden = false;
+  $("plan-name").textContent = new URL(where.site).host;
+  $("plan-status").textContent = "Đang tải 2 video và lời đọc của kế hoạch…";
+  $("plan-retry").hidden = true;
+  $("plan-page").hidden = true;
+  $("plan-progress").hidden = false;
+  bar("plan", 0);
+  try {
+    const { plan: info, clips, voice } = await fetchPlan(where, (p) => bar("plan", p));
+    plan.info = info;
+    $("plan-name").textContent = [info.product + (info.sku ? ` (${info.sku})` : ""), dayText(info.day)].filter(Boolean).join(" · ");
+    $("plan-page").href = planPage(where, info.id);
+    $("plan-page").hidden = false;
+    const before = state.clips.length;
+    await addFiles(clips);
+    if (voice) {
+      await setVoice(voice);
+      state.clips.slice(before).forEach((c) => (c.muted = true)); // like the desktop template: only the voice-over
+      render();
+    }
+    $("plan-status").textContent = voice
+      ? "Đã có 2 video và lời đọc (tiếng gốc của 2 video đã tắt). Dựng xong bấm “Xuất MP4” rồi “Gửi lên kế hoạch”."
+      : info.voiceText
+        ? "Đã có 2 video. Kế hoạch chỉ có lời đọc dạng chữ, bản web chưa đọc thành giọng: chọn file mp3 lời đọc ở thẻ “Lời đọc” nếu cần."
+        : "Đã có 2 video. Dựng xong bấm “Xuất MP4” rồi “Gửi lên kế hoạch”.";
+    showSend();
+  } catch (e) {
+    $("plan-status").textContent = e.message;
+    $("plan-retry").hidden = false;
+  } finally {
+    $("plan-progress").hidden = true;
+  }
+}
+
+function showSend() {
+  $("send-box").hidden = !(plan?.info && outBlob);
+  $("send").disabled = false;
+  $("send").textContent = "⬆ Gửi lên kế hoạch";
+  $("send-status").textContent = plan?.info ? `Video này vào mục “Video thành phẩm” của kế hoạch ${plan.info.product}, thay bản cũ nếu có.` : "";
+}
+
+$("send").onclick = async () => {
+  if (!plan?.info || !outBlob) return;
+  $("send").disabled = true;
+  $("send").textContent = "Đang gửi…";
+  $("send-progress").hidden = false;
+  bar("send", 0);
+  try {
+    await sendFinal(plan.where, outBlob, (p) => bar("send", p));
+    $("send").textContent = "✓ Đã gửi (bấm để gửi lại)";
+    $("send-status").textContent = "Đã gửi vào “Video thành phẩm” của kế hoạch.";
+  } catch (e) {
+    $("send").textContent = "⬆ Gửi lại";
+    $("send-status").textContent = e.message;
+  } finally {
+    $("send").disabled = false;
+    $("send-progress").hidden = true;
+  }
+};
+$("plan-retry").onclick = () => plan && openPlan(plan.where);
+$("plan-forget").onclick = () => {
+  forgetHandoff();
+  plan = null;
+  $("plan-card").hidden = true;
+  showSend();
+};
+
 function alertMsg(text) {
   const n = $("unsupported");
   n.textContent = text;
@@ -844,4 +1032,7 @@ function alertMsg(text) {
 }
 
 syncCool();
+renderVoice();
 render();
+const handoff = takeHandoff();
+if (handoff) openPlan(handoff);

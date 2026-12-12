@@ -2,7 +2,8 @@
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f1115" />
     <title>QuickEdit Lite</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -16,7 +17,7 @@
 
     <header>
       <h1>QuickEdit <span>Lite</span></h1>
-      <p>Ghép 2 video thành 1, cắt khung, lưới, lọc màu lạnh, kéo để cắt clip. Video được xử lý ngay trên máy bạn, không tải lên đâu cả.</p>
+      <p class="tagline">Ghép 2 video thành 1, cắt khung, lưới, lọc màu lạnh, kéo để cắt clip. Video được xử lý ngay trên máy bạn, không tải lên đâu cả.</p>
     </header>
 
     <div id="unsupported" class="notice" hidden>
@@ -25,6 +26,8 @@
 
     <main>
       <section class="stage">
+        <!-- On a phone this part stays at the top of the screen while the settings below scroll. -->
+        <div class="viewer">
         <div class="canvas-wrap" id="canvas-wrap">
           <canvas id="preview"></canvas>
           <div class="empty" id="empty">Bấm "+ Thêm video" hoặc kéo file video vào đây</div>
@@ -55,22 +58,23 @@
           <input id="seek" type="range" min="0" max="1" step="0.01" value="0" />
           <span id="time" class="mono">0:00.0</span>
         </div>
-        <div class="row">
+        </div>
+        <div class="row tools">
           <button id="play-all">▶ Xem cả video</button>
           <button id="crop-btn" title="Cắt khung hình của video đang chọn">⛶ Cắt khung</button>
           <button id="grid-btn" title="Lưới chia 3 để căn bố cục (không có trong video xuất)">▦ Lưới</button>
         </div>
-        <div class="row">
+        <div class="row selects">
           <label>Ghép
             <select id="layout">
-              <option value="seq">Nối tiếp (video này hết tới video kia)</option>
-              <option value="tb">Chia đôi trên / dưới (2 video cùng lúc)</option>
-              <option value="lr">Chia đôi trái / phải (2 video cùng lúc)</option>
+              <option value="seq" title="Video này hết tới video kia">Nối tiếp</option>
+              <option value="tb" title="2 video cùng lúc">Chia đôi trên / dưới</option>
+              <option value="lr" title="2 video cùng lúc">Chia đôi trái / phải</option>
             </select>
           </label>
           <label>Khung
             <select id="ratio">
-              <option value="9:16">9:16 (TikTok, Reels)</option>
+              <option value="9:16">9:16 (TikTok)</option>
               <option value="16:9">16:9 (YouTube)</option>
               <option value="1:1">1:1 (vuông)</option>
               <option value="4:5">4:5 (Instagram)</option>
@@ -81,6 +85,20 @@
       </section>
 
       <section class="side">
+        <div class="card plan-card" id="plan-card" hidden>
+          <div class="card-head">
+            <h2>Kế hoạch QuickPrompt</h2>
+            <button id="plan-forget" title="Thôi làm kế hoạch này trong tab này">✕</button>
+          </div>
+          <p class="plan-name" id="plan-name"></p>
+          <p class="hint" id="plan-status"></p>
+          <div id="plan-progress" class="progress" hidden><div id="plan-bar"></div><span id="plan-pct"></span></div>
+          <div class="row">
+            <button id="plan-retry" hidden>Tải lại kế hoạch</button>
+            <a id="plan-page" class="btn" target="_blank" rel="noopener">Mở trang kế hoạch ↗</a>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <h2>Video</h2>
@@ -112,13 +130,26 @@
           <label class="slider">Zoom <input id="scale" type="range" min="50" max="300" step="1" /> <span id="scale-v" class="mono"></span></label>
           <label class="slider">Ngang <input id="x" type="range" min="-50" max="50" step="0.5" /> <span id="x-v" class="mono"></span></label>
           <label class="slider">Dọc <input id="y" type="range" min="-50" max="50" step="0.5" /> <span id="y-v" class="mono"></span></label>
-          <p class="hint">Kéo trong khung xem để dời, lăn chuột để zoom.</p>
+          <p class="hint">Kéo trong khung xem để dời; lăn chuột hoặc chụm 2 ngón để zoom.</p>
           <div class="row">
             <button id="add-kf">◆ Thêm keyframe ở đây</button>
             <button id="reset-tf">Đặt lại</button>
           </div>
           <ul id="kfs" class="kfs"></ul>
           <p class="hint" id="kf-hint">Keyframe: đặt 2 mốc ở 2 chỗ khác nhau với zoom/vị trí khác nhau, video sẽ chạy mượt từ mốc này sang mốc kia. Khi đã có keyframe, chỉnh thanh trượt sẽ tự thêm hoặc sửa mốc ở chỗ đang xem.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Lời đọc</h2>
+            <label class="btn">+ Chọn file<input id="voice-file" type="file" accept="audio/*,.mp3,.m4a,.wav" hidden /></label>
+          </div>
+          <div id="voice-on" hidden>
+            <div class="voice-row"><span class="name" id="voice-name"></span><span class="mono" id="voice-dur"></span><button id="voice-del" title="Bỏ lời đọc">✕</button></div>
+            <label class="slider">Âm lượng <input id="voice-vol" type="range" min="0" max="200" step="5" value="100" /> <span id="voice-v" class="mono"></span></label>
+            <button id="mute-all">Tắt tiếng mọi video (chỉ nghe lời đọc)</button>
+          </div>
+          <p class="hint" id="voice-hint">File mp3 lời đọc chạy từ giây đầu của video, tự cắt ở cuối video. Mở kế hoạch từ QuickPrompt thì lời đọc của kế hoạch tự vào đây.</p>
         </div>
 
         <div class="card">
@@ -140,6 +171,11 @@
           <div id="result" hidden>
             <video id="out" controls playsinline></video>
             <a id="download" class="btn primary wide" download="quickedit.mp4">⬇ Tải video về</a>
+            <div id="send-box" hidden>
+              <button id="send" class="primary wide send">⬆ Gửi lên kế hoạch</button>
+              <div id="send-progress" class="progress" hidden><div id="send-bar"></div><span id="send-pct"></span></div>
+              <p class="hint" id="send-status"></p>
+            </div>
           </div>
         </div>
       </section>

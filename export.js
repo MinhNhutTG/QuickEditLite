@@ -41,9 +41,10 @@ async function addClipAudio(ctx, input, clip) {
   }
 }
 
-// Exports project { clips ({ file, start, end, tf, kf, crop, muted }), layout } to an MP4 blob W×H with the cool look
-// at strength cool (0..1). onProgress gets 0..1; signal.aborted stops it.
-export async function exportVideo({ clips, layout }, { W, H, cool }, onProgress, signal) {
+// Exports project { clips ({ file, start, end, tf, kf, crop, muted }), layout, voice } to an MP4 blob W×H with the
+// cool look at strength cool (0..1). voice ({ buffer: AudioBuffer, volume }) is a voice-over from second 0 of the
+// video, cut at its end. onProgress gets 0..1; signal.aborted stops it.
+export async function exportVideo({ clips, layout, voice }, { W, H, cool }, onProgress, signal) {
   // Groups of clips shown together, one group after another.
   const rects = slots(layout, W, H);
   const groups = layout === "seq" ? clips.map((c) => [c]) : [clips.slice(0, 2)];
@@ -63,7 +64,7 @@ export async function exportVideo({ clips, layout }, { W, H, cool }, onProgress,
   const inputs = new Map(used.map((c) => [c, new Input({ source: new BlobSource(c.file), formats: ALL_FORMATS })]));
   const audible = await Promise.all(used.map(async (c) => !c.muted && Boolean(await inputs.get(c).getPrimaryAudioTrack())));
   let audio = null;
-  if (audible.some(Boolean)) {
+  if (audible.some(Boolean) || voice) {
     const acodec = await getFirstEncodableAudioCodec(output.format.getSupportedAudioCodecs(), { numberOfChannels: 2, sampleRate: SR });
     if (acodec) {
       audio = new AudioBufferSource({ codec: acodec, bitrate: QUALITY_HIGH });
@@ -99,6 +100,15 @@ export async function exportVideo({ clips, layout }, { W, H, cool }, onProgress,
       if (audio) {
         const actx = new OfflineAudioContext(2, Math.round((n / FPS) * SR), SR);
         for (const m of members) await addClipAudio(actx, inputs.get(m.clip), m.clip);
+        const at = done / FPS; // where this group starts in the video
+        if (voice && at < voice.buffer.duration) {
+          const src = actx.createBufferSource();
+          src.buffer = voice.buffer;
+          const gain = actx.createGain();
+          gain.gain.value = voice.volume;
+          src.connect(gain).connect(actx.destination);
+          src.start(0, at, n / FPS);
+        }
         sound = await actx.startRendering();
       }
       let soundAt = 0;

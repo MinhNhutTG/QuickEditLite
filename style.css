@@ -90,3 +90,53 @@ button.on { border-color: var(--accent); background: #1d2a44; color: #cfe0ff; }
 .trimbar .h[data-h="start"] { left: 0; border-radius: 6px 0 0 6px; }
 .trimbar .h[data-h="end"] { right: 0; border-radius: 0 6px 6px 0; }
 .trimbar .ph { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 4px #000; pointer-events: none; }
+
+/* ---------- Plan, voice-over, sending ---------- */
+.plan-card { border-color: #2f4f86; background: #16203a; }
+.plan-name { margin: 0; font-weight: 600; font-size: 15px; }
+.plan-card .row { margin-top: 10px; justify-content: flex-start; }
+.voice-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 6px; }
+.voice-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-row button { padding: 2px 7px; font-size: 12px; }
+#mute-all { margin-top: 6px; }
+.send { background: #1f9d55; border-color: #1f9d55; }
+.send:hover { background: #188547; border-color: #188547; }
+button:disabled { opacity: 0.6; cursor: default; }
+.viewer { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------- Phones and touch ---------- */
+@media (pointer: coarse) {
+  button, .btn, select { min-height: 40px; }
+  input[type="range"] { height: 28px; }
+  .clips button { min-height: 34px; min-width: 34px; }
+  .trimbar .h { width: 22px; }
+  .trimbar .h::after { left: 9px; }
+}
+
+@media (max-width: 860px) {
+  header { padding: 10px 12px 2px; }
+  h1 { font-size: 18px; }
+  .tagline { display: none; }
+  .notice { margin: 6px 10px 0; }
+  main { padding: 8px 10px calc(16px + env(safe-area-inset-bottom)); gap: 10px; }
+  /* The picture, trim bar and play controls stay on screen while the settings scroll under them: the stage's
+     box is dropped so the viewer sticks within the whole page, not just the stage. */
+  .stage { display: contents; }
+  .viewer { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-bottom: 1px solid var(--line); }
+  .canvas-wrap { max-height: 36vh; max-height: 36dvh; border-radius: 8px; }
+  .viewer { gap: 7px; }
+  .trimbar { height: 40px; }
+  .transport { gap: 8px; }
+  .transport #time { font-size: 12px; min-width: 86px; text-align: right; }
+  .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .tools button { padding: 6px 4px; font-size: 13px; }
+  .selects { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .selects label { display: flex; flex-direction: column; align-items: stretch; gap: 3px; font-size: 12px; color: var(--muted); }
+  .selects select { width: 100%; }
+  .card { padding: 12px; }
+  .trim { flex-wrap: wrap; }
+  .slider { grid-template-columns: 64px 1fr 44px; }
+  /* 16 px keeps iOS from zooming the page when a field is tapped. */
+  input[type="number"], select { font-size: 16px; }
+  #result video { max-height: 50vh; }
+}

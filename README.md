@@ -12,6 +12,20 @@ Trình dựng video ngắn chạy hết trong trình duyệt: video được gi�
 - **Kéo để cắt clip**: thanh hình dưới khung xem; kéo 2 mép vàng để cắt đầu/cuối, kéo giữa để dời đoạn giữ lại, bấm để tua. "✂ Tách tại đây" (phím S).
 - Zoom/di chuyển và keyframe, khung 9:16, 16:9, 1:1, 4:5, xuất MP4 1080p/720p.
 
+- **Lời đọc**: chọn file mp3 (hoặc kéo vào), chạy từ giây đầu của video, có âm lượng; nghe được khi xem trước và có trong video xuất.
+- **Điện thoại**: khung xem, thanh cắt và nút phát luôn ở đầu màn hình khi cuộn phần chỉnh; nút to cho ngón tay; chụm 2 ngón trên khung xem để zoom.
+
+## Kế hoạch từ QuickPrompt
+
+Nút **"Dựng trên web"** trên trang kế hoạch của QuickPrompt mở trang này với địa chỉ `…/#site=<QuickPrompt>&token=<mã>`
+(mã chỉ dùng cho 1 kế hoạch, 12 giờ; trang xoá nó khỏi thanh địa chỉ ngay khi đọc). Trang tải 2 video và lời đọc của
+kế hoạch, tắt tiếng gốc của 2 video khi có lời đọc. Xuất xong bấm **"⬆ Gửi lên kế hoạch"**: video vào mục "Video thành phẩm"
+(QuickPrompt mở phiên tải lên Google Drive, file đi thẳng từ trình duyệt lên Google). Kế hoạch chỉ có lời đọc dạng chữ thì
+bản web chưa đọc thành giọng: chọn file mp3.
+
+Phía QuickPrompt cần biến môi trường `QUICKEDIT_WEB_URL` = địa chỉ trang này (ví dụ `https://quickedit-lite.onrender.com`):
+chỉ địa chỉ đó được gọi `/api/quickedit` từ trình duyệt (CORS), và nút "Dựng trên web" mở đúng địa chỉ đó.
+
 ## Chạy
 
 ```bash
