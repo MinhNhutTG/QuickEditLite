@@ -1,0 +1,18 @@
+{
+  "name": "quickedit-lite",
+  "version": "0.2.0",
+  "description": "QuickEdit Lite: ghép, cắt khung, chia đôi màn hình, lọc màu lạnh, kéo để cắt clip; chạy hết trong trình duyệt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "mediabunny": "^1.66.5"
+  },
+  "devDependencies": {
+    "vite": "^5.4.11"
+  }
+}

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QuickEdit Lite</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <!-- The cool look as an SVG filter, used by the preview and the export alike (lite/edit.js sets its values). -->
+    <svg width="0" height="0" style="position: absolute">
+      <filter id="cool" color-interpolation-filters="sRGB">
+        <feColorMatrix id="cool-matrix" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0" />
+      </filter>
+    </svg>
+
+    <header>
+      <h1>QuickEdit <span>Lite</span></h1>
+      <p>Ghép 2 video thành 1, cắt khung, lưới, lọc màu lạnh, kéo để cắt clip. Video được xử lý ngay trên máy bạn, không tải lên đâu cả.</p>
+    </header>
+
+    <div id="unsupported" class="notice" hidden>
+      Trình duyệt này chưa xuất được video. Hãy mở bằng Chrome hoặc Edge bản mới (máy tính hoặc Android).
+    </div>
+
+    <main>
+      <section class="stage">
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="preview"></canvas>
+          <div class="empty" id="empty">Bấm "+ Thêm video" hoặc kéo file video vào đây</div>
+        </div>
+        <div class="crop-bar" id="crop-bar" hidden>
+          <label>Tỉ lệ
+            <select id="crop-ratio">
+              <option value="free">Tự do</option>
+              <option value="slot">Vừa khung xuất</option>
+              <option value="9:16">9:16</option>
+              <option value="1:1">1:1</option>
+              <option value="4:5">4:5</option>
+              <option value="16:9">16:9</option>
+            </select>
+          </label>
+          <button id="crop-reset">Bỏ cắt khung</button>
+          <button id="crop-done" class="primary">Xong</button>
+        </div>
+        <div class="trimbar" id="trimbar" hidden title="Kéo 2 mép vàng để cắt, kéo giữa để dời đoạn giữ lại, bấm để tua">
+          <canvas id="thumbs"></canvas>
+          <div class="shade" id="shade-l"></div>
+          <div class="shade" id="shade-r"></div>
+          <div class="win" id="win"><span class="h" data-h="start"></span><span class="h" data-h="end"></span></div>
+          <div class="ph" id="ph"></div>
+        </div>
+        <div class="transport">
+          <button id="play" title="Phát / dừng (phím cách)">▶</button>
+          <input id="seek" type="range" min="0" max="1" step="0.01" value="0" />
+          <span id="time" class="mono">0:00.0</span>
+        </div>
+        <div class="row">
+          <button id="play-all">▶ Xem cả video</button>
+          <button id="crop-btn" title="Cắt khung hình của video đang chọn">⛶ Cắt khung</button>
+          <button id="grid-btn" title="Lưới chia 3 để căn bố cục (không có trong video xuất)">▦ Lưới</button>
+        </div>
+        <div class="row">
+          <label>Ghép
+            <select id="layout">
+              <option value="seq">Nối tiếp (video này hết tới video kia)</option>
+              <option value="tb">Chia đôi trên / dưới (2 video cùng lúc)</option>
+              <option value="lr">Chia đôi trái / phải (2 video cùng lúc)</option>
+            </select>
+          </label>
+          <label>Khung
+            <select id="ratio">
+              <option value="9:16">9:16 (TikTok, Reels)</option>
+              <option value="16:9">16:9 (YouTube)</option>
+              <option value="1:1">1:1 (vuông)</option>
+              <option value="4:5">4:5 (Instagram)</option>
+              <option value="src">Theo video đầu tiên</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="side">
+        <div class="card">
+          <div class="card-head">
+            <h2>Video</h2>
+            <label class="btn primary">+ Thêm video<input id="file" type="file" accept="video/*" multiple hidden /></label>
+          </div>
+          <ol id="clips" class="clips"></ol>
+          <p class="hint" id="clips-hint">Thêm 2 video trở lên thì chúng được ghép nối tiếp theo thứ tự trong danh sách.</p>
+          <p class="hint" id="split-hint" hidden>Chia đôi màn hình: video 1 ở trên (trái), video 2 ở dưới (phải), chạy cùng lúc; video ngắn hơn dừng ở hình cuối. Bấm vào nửa khung để chọn video đó.</p>
+        </div>
+
+        <div class="card" id="clip-card" hidden>
+          <h2>Cắt video <span id="clip-name" class="muted"></span></h2>
+          <div class="trim">
+            <label>Bắt đầu <input id="start" type="number" min="0" step="0.1" /> giây</label>
+            <button id="set-start">Lấy chỗ đang xem</button>
+          </div>
+          <div class="trim">
+            <label>Kết thúc <input id="end" type="number" min="0" step="0.1" /> giây</label>
+            <button id="set-end">Lấy chỗ đang xem</button>
+          </div>
+          <p class="hint">Còn lại <b id="kept">0</b> giây. Kéo 2 mép vàng trên thanh hình dưới khung xem để cắt.</p>
+          <div class="row">
+            <button id="split" title="Tách video thành 2 đoạn tại chỗ đang xem (phím S)">✂ Tách tại đây</button>
+            <label class="check"><input id="muted" type="checkbox" /> Tắt tiếng video này</label>
+          </div>
+
+          <h2>Zoom và di chuyển</h2>
+          <label class="slider">Zoom <input id="scale" type="range" min="50" max="300" step="1" /> <span id="scale-v" class="mono"></span></label>
+          <label class="slider">Ngang <input id="x" type="range" min="-50" max="50" step="0.5" /> <span id="x-v" class="mono"></span></label>
+          <label class="slider">Dọc <input id="y" type="range" min="-50" max="50" step="0.5" /> <span id="y-v" class="mono"></span></label>
+          <p class="hint">Kéo trong khung xem để dời, lăn chuột để zoom.</p>
+          <div class="row">
+            <button id="add-kf">◆ Thêm keyframe ở đây</button>
+            <button id="reset-tf">Đặt lại</button>
+          </div>
+          <ul id="kfs" class="kfs"></ul>
+          <p class="hint" id="kf-hint">Keyframe: đặt 2 mốc ở 2 chỗ khác nhau với zoom/vị trí khác nhau, video sẽ chạy mượt từ mốc này sang mốc kia. Khi đã có keyframe, chỉnh thanh trượt sẽ tự thêm hoặc sửa mốc ở chỗ đang xem.</p>
+        </div>
+
+        <div class="card">
+          <h2>Lọc màu lạnh</h2>
+          <label class="check"><input id="cool-on" type="checkbox" /> Bật cho cả video</label>
+          <label class="slider">Độ mạnh <input id="cool-amt" type="range" min="0" max="100" step="1" value="60" /> <span id="cool-v" class="mono"></span></label>
+        </div>
+
+        <div class="card">
+          <h2>Xuất video</h2>
+          <label>Chất lượng
+            <select id="quality">
+              <option value="1080">1080p (nét)</option>
+              <option value="720">720p (nhanh hơn, nhẹ hơn)</option>
+            </select>
+          </label>
+          <button id="export" class="primary wide">Xuất MP4</button>
+          <div id="progress" class="progress" hidden><div id="bar"></div><span id="pct"></span></div>
+          <div id="result" hidden>
+            <video id="out" controls playsinline></video>
+            <a id="download" class="btn primary wide" download="quickedit.mp4">⬇ Tải video về</a>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
