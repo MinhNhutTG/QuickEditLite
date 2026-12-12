@@ -1,4 +1,4 @@
-import { NEUTRAL_TF, FULL_CROP, tfAt, slots, setCoolFilter, drawFrame, frameSize, fmtTime } from "./edit.js";
+import { NEUTRAL_TF, FULL_CROP, LOGO_CUT, cropAbove, tfAt, slots, setCoolFilter, drawFrame, frameSize, fmtTime } from "./edit.js";
 import { canExport, exportVideo, thumbnails } from "./export.js";
 
 const $ = (id) => document.getElementById(id);
@@ -8,11 +8,16 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // clips: { id, file, name, url, video, w, h, dur, start, end, tf, kf: [{ t, scale, x, y }], crop, muted, thumbs }
 // layout: "seq" one after another, "tb"/"lr" the first two at once in two halves; T is the split view's time.
-const state = { clips: [], sel: -1, layout: "seq", T: 0, playingAll: false, cool: false, coolAmt: 60, grid: false, cropMode: false };
+// noLogo: cut the AI logo off the bottom of every clip (remembered in this browser, on unless turned off).
+const state = { clips: [], sel: -1, layout: "seq", T: 0, playingAll: false, cool: false, coolAmt: 60, grid: false, cropMode: false, noLogo: localStorage.getItem("qe-no-logo") !== "0" };
 let nextId = 1;
 const sel = () => state.clips[state.sel];
 const split = () => state.layout !== "seq";
 const coolNow = () => (state.cool ? state.coolAmt / 100 : 0);
+// The part of a clip's picture that shows: its crop, less the logo strip when that is cut.
+const maxY = () => (state.noLogo ? LOGO_CUT : 1);
+const shownCrop = (c) => cropAbove(c.crop, maxY());
+const withShownCrop = (c) => c && { ...c, crop: shownCrop(c) };
 const KF_NEAR = 0.1; // seconds: a keyframe this close to the playhead is the one being edited
 const MIN_LEN = 0.1; // seconds: the shortest a trimmed clip can be
 
@@ -462,6 +467,16 @@ function drawCrop() {
   ctx.fillRect(ox, B, c.w * s, oy + c.h * s - B);
   ctx.fillRect(ox, T, L - ox, B - T);
   ctx.fillRect(R, T, ox + c.w * s - R, B - T);
+  if (state.noLogo) {
+    const y = oy + LOGO_CUT * c.h * s;
+    ctx.fillStyle = "rgba(255,70,70,0.55)";
+    ctx.fillRect(ox, y, c.w * s, oy + c.h * s - y);
+    ctx.fillStyle = "#fff";
+    ctx.font = `600 ${Math.max(11, Math.round(W / 40))}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Logo AI: tự cắt", W / 2, (y + oy + c.h * s) / 2);
+  }
   drawGrid({ x: L, y: T, w: R - L, h: B - T });
   ctx.strokeStyle = "#fff";
   ctx.lineWidth = 2;
@@ -502,14 +517,14 @@ function cropMove(e) {
     const w = R - L;
     const hh = B - T;
     L = clamp(L + dx, 0, c.w - w);
-    T = clamp(T + dy, 0, c.h - hh);
+    T = clamp(T + dy, 0, c.h * maxY() - hh);
     R = L + w;
     B = T + hh;
   } else {
     if (h.includes("w")) L = clamp(L + dx, 0, R - MIN);
     if (h.includes("e")) R = clamp(R + dx, L + MIN, c.w);
     if (h.includes("n")) T = clamp(T + dy, 0, B - MIN);
-    if (h.includes("s")) B = clamp(B + dy, T + MIN, c.h);
+    if (h.includes("s")) B = clamp(B + dy, T + MIN, c.h * maxY());
     const r = cropRatio();
     if (r) {
       // Fixed ratio: the corner opposite the handle stays; the side dragged furthest decides the size.
@@ -520,7 +535,7 @@ function cropMove(e) {
       if (nw / nh > r) nh = nw / r;
       else nw = nh * r;
       const maxW = h.includes("w") ? ax : c.w - ax;
-      const maxH = h.includes("n") ? ay : c.h - ay;
+      const maxH = h.includes("n") ? ay : c.h * maxY() - ay;
       if (nw > maxW) [nw, nh] = [maxW, maxW / r];
       if (nh > maxH) [nw, nh] = [maxH * r, maxH];
       L = h.includes("w") ? ax - nw : ax;
@@ -538,10 +553,11 @@ function fitCrop(r) {
   const c = sel();
   if (!c) return;
   if (!r) return;
+  const ah = c.h * maxY(); // the height above the logo strip
   let w = c.w;
   let h = w / r;
-  if (h > c.h) [h, w] = [c.h, c.h * r];
-  c.crop = { x: (c.w - w) / 2 / c.w, y: (c.h - h) / 2 / c.h, w: w / c.w, h: h / c.h };
+  if (h > ah) [h, w] = [ah, ah * r];
+  c.crop = { x: (c.w - w) / 2 / c.w, y: (ah - h) / 2 / c.h, w: w / c.w, h: h / c.h };
   draw();
 }
 
@@ -549,6 +565,7 @@ $("crop-btn").onclick = () => {
   if (!sel()) return;
   stop();
   state.cropMode = !state.cropMode;
+  if (state.cropMode) sel().crop = shownCrop(sel());
   render();
 };
 $("crop-done").onclick = () => {
@@ -556,11 +573,20 @@ $("crop-done").onclick = () => {
   render();
 };
 $("crop-reset").onclick = () => {
-  sel().crop = { ...FULL_CROP };
+  sel().crop = cropAbove(FULL_CROP, maxY());
   $("crop-ratio").value = "free";
   draw();
 };
 $("crop-ratio").addEventListener("change", () => fitCrop(cropRatio()));
+
+// ---------- AI logo ----------
+$("no-logo").checked = state.noLogo;
+$("no-logo").addEventListener("change", (e) => {
+  state.noLogo = e.target.checked;
+  localStorage.setItem("qe-no-logo", state.noLogo ? "1" : "0");
+  if (state.noLogo && state.cropMode && sel()) sel().crop = shownCrop(sel());
+  render();
+});
 
 // ---------- Grid ----------
 function drawGrid(r) {
@@ -598,7 +624,7 @@ $("cool-amt").addEventListener("input", () => {
 
 // ---------- Preview ----------
 function outSize(quality) {
-  return frameSize($("ratio").value, quality, state.clips[0]);
+  return frameSize($("ratio").value, quality, withShownCrop(state.clips[0]));
 }
 
 function sizeCanvas() {
@@ -620,7 +646,7 @@ function draw() {
     const W = canvas.width;
     const H = canvas.height;
     const list = shown(W, H);
-    const layers = list.map(({ c, rect }) => ({ rect, img: c.video.readyState >= 2 ? c.video : null, iw: c.w, ih: c.h, tf: tfAt(c, c.video.currentTime), crop: c.crop }));
+    const layers = list.map(({ c, rect }) => ({ rect, img: c.video.readyState >= 2 ? c.video : null, iw: c.w, ih: c.h, tf: tfAt(c, c.video.currentTime), crop: shownCrop(c) }));
     drawFrame(ctx, W, H, layers, coolNow());
     if (state.grid) list.forEach(({ rect }) => drawGrid(rect));
     if (split() && list.length > 1) {
@@ -787,7 +813,7 @@ $("export").onclick = async () => {
   };
   progress(0);
   try {
-    const blob = await exportVideo({ clips: state.clips, layout: state.layout }, { W, H, cool: coolNow() }, progress, abort.signal);
+    const blob = await exportVideo({ clips: state.clips.map(withShownCrop), layout: state.layout }, { W, H, cool: coolNow() }, progress, abort.signal);
     if (outUrl) URL.revokeObjectURL(outUrl);
     outUrl = URL.createObjectURL(blob);
     $("out").src = outUrl;

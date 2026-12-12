@@ -60,6 +60,7 @@ select { padding: 5px 8px; }
 .trim { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .slider { display: grid; grid-template-columns: 52px 1fr 44px; width: 100%; margin: 4px 0; }
 .check { margin-bottom: 6px; }
+.logo-cut { margin: 10px 0 0; }
 
 .kfs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .kfs li { display: flex; gap: 6px; align-items: center; padding: 3px 4px 3px 9px; border: 1px solid var(--line); border-radius: 20px; cursor: pointer; font-size: 12.5px; }

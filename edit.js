@@ -6,6 +6,17 @@ export const NEUTRAL_TF = { scale: 100, x: 0, y: 0 };
 // A clip's crop: the part of its picture that is kept, as fractions of the picture's width and height.
 export const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 };
 
+// The AI tool's logo ("Dola AI", bottom right) sits in the bottom 4.07 % of its videos (about 41 of 1280 px), so
+// the part above this line is kept: the desktop app's "M2" template crop.
+export const LOGO_CUT = 0.9593;
+
+// crop with everything below line cut (a fraction of the picture's height) taken off; at least 5 % stays.
+export function cropAbove(crop, cut) {
+  const bottom = Math.min(crop.y + crop.h, cut);
+  const y = Math.min(crop.y, bottom - 0.05);
+  return { x: crop.x, y, w: crop.w, h: bottom - y };
+}
+
 // The transform at source second t. Between keyframes the size changes by an even ratio and the place evenly, both
 // eased in and out; before the first keyframe and after the last the picture holds still.
 export function tfAt(clip, t) {
